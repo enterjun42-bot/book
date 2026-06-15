@@ -1,0 +1,340 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>도서관 관리 시스템 v2.0</title>
+
+<style>
+body{
+    background:#c0c0c0;
+    font-family:Tahoma, Arial, sans-serif;
+    margin:20px;
+}
+
+.window{
+    max-width:1200px;
+    margin:auto;
+    background:#efefef;
+    border:2px solid #000;
+    padding:10px;
+}
+
+.title{
+    background:navy;
+    color:white;
+    padding:8px;
+    text-align:center;
+    font-weight:bold;
+    font-size:22px;
+}
+
+.panel{
+    border:1px solid #000;
+    background:white;
+    padding:10px;
+    margin-top:10px;
+}
+
+input{
+    padding:5px;
+    margin:3px;
+}
+
+button{
+    padding:5px 10px;
+    cursor:pointer;
+}
+
+.stats{
+    font-weight:bold;
+    margin-top:10px;
+}
+
+table{
+    width:100%;
+    border-collapse:collapse;
+    margin-top:10px;
+}
+
+th{
+    background:#dcdcdc;
+}
+
+th,td{
+    border:1px solid #000;
+    padding:5px;
+    text-align:center;
+}
+
+.overdue{
+    background:#ffd6d6;
+}
+
+.returned{
+    background:#e7ffe7;
+}
+
+.filter-btn{
+    margin-right:5px;
+}
+
+.status-overdue{
+    color:red;
+    font-weight:bold;
+}
+
+.status-borrow{
+    color:blue;
+    font-weight:bold;
+}
+
+.status-return{
+    color:green;
+    font-weight:bold;
+}
+</style>
+</head>
+<body>
+
+<div class="window">
+
+<div class="title">
+도서관 관리 시스템 v2.0
+</div>
+
+<div class="panel">
+
+<h3>도서 등록</h3>
+
+<input id="bookName" placeholder="도서명">
+<input id="borrower" placeholder="대출자">
+
+<button onclick="addBook()">등록</button>
+
+</div>
+
+<div class="panel">
+
+<h3>검색</h3>
+
+<input id="searchText" placeholder="도서명 또는 대출자 검색" onkeyup="render()">
+
+<button class="filter-btn" onclick="setFilter('ALL')">전체</button>
+<button class="filter-btn" onclick="setFilter('BORROW')">대출중</button>
+<button class="filter-btn" onclick="setFilter('RETURN')">반납완료</button>
+<button class="filter-btn" onclick="setFilter('OVERDUE')">연체</button>
+
+<div class="stats" id="stats"></div>
+
+<table>
+<thead>
+<tr>
+<th>No</th>
+<th>도서명</th>
+<th>대출자</th>
+<th>대출일</th>
+<th>반납예정일</th>
+<th>상태</th>
+<th>벌금</th>
+<th>기능</th>
+</tr>
+</thead>
+
+<tbody id="tableBody"></tbody>
+
+</table>
+
+</div>
+
+</div>
+
+<script>
+
+let books =
+JSON.parse(localStorage.getItem("libraryBooks")) || [];
+
+let currentFilter = "ALL";
+
+function saveData(){
+    localStorage.setItem(
+        "libraryBooks",
+        JSON.stringify(books)
+    );
+}
+
+function addBook(){
+
+    let bookName =
+    document.getElementById("bookName").value.trim();
+
+    let borrower =
+    document.getElementById("borrower").value.trim();
+
+    if(bookName===""){
+        alert("도서명을 입력하세요.");
+        return;
+    }
+
+    let today = new Date();
+
+    let dueDate = new Date();
+    dueDate.setDate(today.getDate()+14);
+
+    books.push({
+        id:Date.now(),
+        name:bookName,
+        borrower:borrower || "-",
+        borrowDate:today.toISOString().slice(0,10),
+        dueDate:dueDate.toISOString().slice(0,10),
+        returned:false
+    });
+
+    saveData();
+
+    document.getElementById("bookName").value="";
+    document.getElementById("borrower").value="";
+
+    render();
+}
+
+function returnBook(id){
+
+    let book =
+    books.find(x=>x.id===id);
+
+    if(book){
+        book.returned=true;
+    }
+
+    saveData();
+    render();
+}
+
+function calcFine(dueDate){
+
+    let today = new Date();
+    let due = new Date(dueDate);
+
+    let diff =
+    Math.floor(
+    (today-due)/(1000*60*60*24)
+    );
+
+    return diff>0 ? diff*500 : 0;
+}
+
+function setFilter(type){
+    currentFilter=type;
+    render();
+}
+
+function render(){
+
+    let tbody =
+    document.getElementById("tableBody");
+
+    let keyword =
+    document.getElementById("searchText")
+    .value
+    .toLowerCase();
+
+    tbody.innerHTML="";
+
+    let totalBooks = books.length;
+    let borrowed = 0;
+    let overdueCnt = 0;
+    let totalFine = 0;
+
+    let view = books.filter(book=>{
+
+        let fine =
+        book.returned ? 0 :
+        calcFine(book.dueDate);
+
+        let matchKeyword =
+        book.name.toLowerCase().includes(keyword)
+        ||
+        book.borrower.toLowerCase().includes(keyword);
+
+        if(!matchKeyword)
+            return false;
+
+        if(currentFilter==="BORROW")
+            return !book.returned;
+
+        if(currentFilter==="RETURN")
+            return book.returned;
+
+        if(currentFilter==="OVERDUE")
+            return !book.returned && fine>0;
+
+        return true;
+
+    });
+
+    view.forEach((book,index)=>{
+
+        let fine =
+        book.returned ? 0 :
+        calcFine(book.dueDate);
+
+        if(!book.returned)
+            borrowed++;
+
+        if(fine>0 && !book.returned)
+            overdueCnt++;
+
+        totalFine += fine;
+
+        let status="";
+        let rowClass="";
+
+        if(book.returned){
+            status="반납완료";
+            rowClass="returned";
+        }
+        else if(fine>0){
+            status="연체";
+            rowClass="overdue";
+        }
+        else{
+            status="대출중";
+        }
+
+        tbody.innerHTML += `
+        <tr class="${rowClass}">
+            <td>${index+1}</td>
+            <td>${book.name}</td>
+            <td>${book.borrower}</td>
+            <td>${book.borrowDate}</td>
+            <td>${book.dueDate}</td>
+            <td>${status}</td>
+            <td>${fine.toLocaleString()}원</td>
+            <td>
+            ${
+                book.returned
+                ? "-"
+                : `<button onclick="returnBook(${book.id})">반납</button>`
+            }
+            </td>
+        </tr>
+        `;
+    });
+
+    document.getElementById("stats")
+    .innerHTML =
+    `
+    총 도서 : ${totalBooks}권 |
+    대출중 : ${borrowed}권 |
+    연체 : ${overdueCnt}권 |
+    누적 벌금 : ${totalFine.toLocaleString()}원
+    `;
+}
+
+render();
+
+</script>
+
+</body>
+</html>
